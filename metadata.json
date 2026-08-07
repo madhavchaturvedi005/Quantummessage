@@ -1,0 +1,6 @@
+{
+  "name": "QuantumMesh",
+  "description": "Offline quantum-secured Bluetooth mesh messenger working with zero internet or cell signal",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
