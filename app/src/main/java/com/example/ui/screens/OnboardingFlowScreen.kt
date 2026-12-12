@@ -31,22 +31,32 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.fragment.app.FragmentActivity
+import com.example.security.DeviceLockAuth
 import com.example.ui.components.MonochromeAvatar
 import com.example.ui.viewmodel.MessengerViewModel
 import com.example.ui.viewmodel.OnboardingStep
@@ -55,7 +65,10 @@ import kotlinx.coroutines.delay
 @Composable
 fun OnboardingFlowScreen(
     viewModel: MessengerViewModel,
-    onComplete: () -> Unit
+    onComplete: () -> Unit,
+    onRequestNotificationPermission: () -> Unit = {},
+    onRequestBluetoothPermission: () -> Unit = {},
+    onRequestLocationPermission: () -> Unit = {}
 ) {
     val step by viewModel.onboardingStep.collectAsState()
 
@@ -93,8 +106,13 @@ fun OnboardingFlowScreen(
                 permissionName = "Bluetooth",
                 reasonText = "We use Bluetooth to find and relay messages with nearby phones. Nothing is sent until you choose to message someone.",
                 onAllow = {
+                    // Launch the system dialog first; only then change screens.
+                    // Doing both in the same frame was stopping the app.
+                    runCatching { onRequestBluetoothPermission() }
                     viewModel.grantPermission("BLUETOOTH")
-                    viewModel.setOnboardingStep(OnboardingStep.PERMISSIONS_LOCATION)
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        viewModel.setOnboardingStep(OnboardingStep.PERMISSIONS_LOCATION)
+                    }
                 },
                 onSkip = { viewModel.setOnboardingStep(OnboardingStep.PERMISSIONS_LOCATION) }
             )
@@ -102,20 +120,28 @@ fun OnboardingFlowScreen(
                 permissionName = "Location Access",
                 reasonText = "Android requires location access to scan for nearby Bluetooth devices. We don't track or store your location.",
                 onAllow = {
+                    runCatching { onRequestLocationPermission() }
                     viewModel.grantPermission("LOCATION")
-                    viewModel.setOnboardingStep(OnboardingStep.PERMISSIONS_NOTIFICATIONS)
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        viewModel.setOnboardingStep(OnboardingStep.PERMISSIONS_NOTIFICATIONS)
+                    }
                 },
                 onSkip = { viewModel.setOnboardingStep(OnboardingStep.PERMISSIONS_NOTIFICATIONS) }
             )
             OnboardingStep.PERMISSIONS_NOTIFICATIONS -> SinglePermissionScreen(
                 permissionName = "Notifications",
-                reasonText = "Get notified when a message reaches you, even in the background.",
+                reasonText = "Get notified when someone messages you, even if the app is in the background.",
                 onAllow = {
+                    runCatching { onRequestNotificationPermission() }
                     viewModel.grantPermission("NOTIFICATIONS")
-                    viewModel.setOnboardingStep(OnboardingStep.PROFILE_SETUP)
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        viewModel.setOnboardingStep(OnboardingStep.DEVICE_AUTH_SETUP)
+                    }
                 },
-                onSkip = { viewModel.setOnboardingStep(OnboardingStep.PROFILE_SETUP) }
+                onSkip = { viewModel.setOnboardingStep(OnboardingStep.DEVICE_AUTH_SETUP) }
             )
+            OnboardingStep.DEVICE_AUTH_SETUP -> DeviceAuthSetupScreen(viewModel = viewModel)
+            OnboardingStep.AUTH -> AuthScreen(viewModel = viewModel)
             OnboardingStep.PROFILE_SETUP -> ProfileSetupScreen(
                 viewModel = viewModel,
                 onContinue = {
@@ -385,12 +411,281 @@ private fun SinglePermissionScreen(
 }
 
 @Composable
+private fun DeviceAuthSetupScreen(viewModel: MessengerViewModel) {
+    val context = LocalContext.current
+    val activity = context as? FragmentActivity
+    var errorText by remember { mutableStateOf<String?>(null) }
+    val hint = remember { DeviceLockAuth.statusMessage(context) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(24.dp)
+            .testTag("device_auth_setup_screen")
+    ) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(80.dp)
+                    .clip(CircleShape)
+                    .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Lock,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onBackground,
+                    modifier = Modifier.size(36.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.height(28.dp))
+
+            Text(
+                text = "Protect this app",
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Text(
+                text = "Use the PIN, pattern, or password already set on this phone to unlock QuantumMesh. " +
+                    "You can change this later in Settings.",
+                fontSize = 15.sp,
+                textAlign = TextAlign.Center,
+                lineHeight = 22.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Text(
+                text = hint,
+                fontSize = 13.sp,
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (errorText != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = errorText ?: "",
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        }
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Button(
+                onClick = {
+                    if (activity == null) {
+                        errorText = "Unable to open phone lock on this screen."
+                        return@Button
+                    }
+                    val main = activity as? com.example.MainActivity
+                    main?.suppressLockOnStop = true
+                    DeviceLockAuth.authenticate(
+                        activity = activity,
+                        title = "Set up app lock",
+                        subtitle = "Confirm with your phone PIN, pattern, or password",
+                        onSuccess = {
+                            main?.suppressLockOnStop = false
+                            errorText = null
+                            viewModel.completeDeviceAuthSetup()
+                        },
+                        onError = {
+                            main?.suppressLockOnStop = false
+                            errorText = it
+                        },
+                        onCanceled = { main?.suppressLockOnStop = false }
+                    )
+                },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(52.dp)
+                    .testTag("device_auth_setup_btn"),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary
+                ),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text(
+                    text = "Set up phone authentication",
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 16.sp
+                )
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            TextButton(
+                onClick = { viewModel.skipDeviceAuthSetup() },
+                modifier = Modifier.testTag("device_auth_skip_btn")
+            ) {
+                Text("Not now", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 14.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AuthScreen(viewModel: MessengerViewModel) {
+    val authState by viewModel.authUiState.collectAsState()
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(24.dp)
+            .testTag("auth_screen")
+    ) {
+        Column(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = if (authState.isSignUpMode) "Create your account." else "Welcome back.",
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = "Sign in with email and password to sync your profile securely.",
+                fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(32.dp))
+
+            OutlinedTextField(
+                value = authState.email,
+                onValueChange = viewModel::updateAuthEmail,
+                label = { Text("Email") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("auth_email_input"),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                ),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Email,
+                    imeAction = ImeAction.Next
+                )
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            OutlinedTextField(
+                value = authState.password,
+                onValueChange = viewModel::updateAuthPassword,
+                label = { Text("Password") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("auth_password_input"),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = MaterialTheme.colorScheme.outline
+                ),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done
+                )
+            )
+
+            if (authState.errorMessage != null) {
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = authState.errorMessage ?: "",
+                    color = MaterialTheme.colorScheme.error,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.testTag("auth_error_text")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+
+            TextButton(
+                onClick = viewModel::toggleAuthMode,
+                modifier = Modifier.testTag("auth_toggle_mode_btn")
+            ) {
+                Text(
+                    text = if (authState.isSignUpMode) {
+                        "Already have an account? Sign in"
+                    } else {
+                        "Need an account? Sign up"
+                    },
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+
+        Button(
+            onClick = viewModel::submitAuth,
+            enabled = !authState.isLoading,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(52.dp)
+                .testTag("auth_submit_btn"),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary
+            ),
+            shape = RoundedCornerShape(8.dp)
+        ) {
+            if (authState.isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(22.dp),
+                    color = MaterialTheme.colorScheme.onPrimary,
+                    strokeWidth = 2.dp
+                )
+            } else {
+                Text(
+                    text = if (authState.isSignUpMode) "Create account" else "Sign in",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun ProfileSetupScreen(
     viewModel: MessengerViewModel,
     onContinue: () -> Unit
 ) {
     val nameInput by viewModel.setupNameInput.collectAsState()
     val avatarSelected by viewModel.setupAvatarSelected.collectAsState()
+    val profileError by viewModel.profileError.collectAsState()
 
     Box(
         modifier = Modifier
@@ -406,7 +701,7 @@ private fun ProfileSetupScreen(
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
-                text = "Choose a name.",
+                text = "Pick a username.",
                 fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onBackground
@@ -415,14 +710,14 @@ private fun ProfileSetupScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = "No phone number or email required.",
+                text = "Others can find and message you with @username.",
                 fontSize = 14.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
             )
 
             Spacer(modifier = Modifier.height(32.dp))
 
-            // Avatar picker
             MonochromeAvatar(avatarId = avatarSelected, size = 80.dp)
 
             Spacer(modifier = Modifier.height(16.dp))
@@ -449,10 +744,15 @@ private fun ProfileSetupScreen(
 
             OutlinedTextField(
                 value = nameInput,
-                onValueChange = { viewModel.setupNameInput.value = it },
-                label = { Text("Display Name") },
-                placeholder = { Text("e.g. Alex, Node-7, Traveler") },
+                onValueChange = { viewModel.setupNameInput.value = it.filter { ch -> ch != ' ' } },
+                label = { Text("Username") },
+                placeholder = { Text("e.g. alex_7") },
+                prefix = { Text("@") },
                 singleLine = true,
+                supportingText = {
+                    Text("3–20 characters · letters, numbers, underscore")
+                },
+                isError = profileError != null,
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("profile_name_input"),
@@ -462,6 +762,16 @@ private fun ProfileSetupScreen(
                 ),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done)
             )
+
+            if (profileError != null) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = profileError ?: "",
+                    color = MaterialTheme.colorScheme.error,
+                    fontSize = 13.sp,
+                    textAlign = TextAlign.Center
+                )
+            }
         }
 
         Button(
@@ -477,7 +787,7 @@ private fun ProfileSetupScreen(
             ),
             shape = RoundedCornerShape(8.dp)
         ) {
-            Text("Continue", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+            Text("Claim username", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
         }
     }
 }

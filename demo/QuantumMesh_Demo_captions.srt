@@ -1,0 +1,88 @@
+1
+00:00:00,000 --> 00:00:05,549
+QuantumMesh — a messenger secured with post-quantum encryption
+
+2
+00:00:05,699 --> 00:00:10,249
+Keys combine true quantum randomness with encryption built to resist quantum computers
+
+3
+00:00:10,399 --> 00:00:15,349
+Turn on notifications, and optionally lock the app with your phone PIN or biometrics
+
+4
+00:00:15,499 --> 00:00:19,649
+Create an account with email and password — your profile syncs securely
+
+5
+00:00:19,799 --> 00:00:24,249
+Already registered? Just sign in — the password stays masked
+
+6
+00:00:24,399 --> 00:00:30,120
+Home: every chat and group is end-to-end encrypted — previews stay sealed until opened
+
+7
+00:00:30,269 --> 00:00:37,050
+Find people by username
+
+8
+00:00:37,200 --> 00:00:41,550
+Every conversation is protected by ML-KEM-512, a NIST post-quantum standard
+
+9
+00:00:41,700 --> 00:00:47,450
+Older history was sealed to the previous device key — a fresh install cannot read it
+
+10
+00:00:47,600 --> 00:00:55,550
+Messages are encrypted on your phone before they are sent
+
+11
+00:00:55,700 --> 00:01:03,649
+Sent with AES-256-GCM under a quantum-safe shared key — servers only ever see ciphertext
+
+12
+00:01:03,799 --> 00:01:13,849
+The header shows your contact's key fingerprint for out-of-band verification
+
+13
+00:01:13,999 --> 00:01:29,309
+Groups are quantum-safe too — create one in seconds
+
+14
+00:01:29,459 --> 00:01:41,709
+Add members by username
+
+15
+00:01:41,859 --> 00:01:59,519
+Group created — one message, encrypted for every member
+
+16
+00:01:59,669 --> 00:02:04,019
+Group info: rename, add or remove members, or leave the group
+
+17
+00:02:04,169 --> 00:02:17,189
+Each group message is sealed once with a fresh AES-256 key, wrapped per member
+
+18
+00:02:17,339 --> 00:02:21,689
+Settings & Security: the protocol and your live security state
+
+19
+00:02:21,839 --> 00:02:26,989
+Your device-local ML-KEM-512 keypair fingerprint (NIST FIPS 203)
+
+20
+00:02:27,139 --> 00:02:34,689
+Quantum key reserve: true random bytes from the ANU Quantum Random Number Generator
+
+21
+00:02:34,839 --> 00:02:40,619
+If the quantum source is unreachable, keys safely fall back to the phone's CSPRNG
+
+22
+00:02:40,769 --> 00:02:46,349
+QuantumMesh — private today, secure against tomorrow's quantum computers
+

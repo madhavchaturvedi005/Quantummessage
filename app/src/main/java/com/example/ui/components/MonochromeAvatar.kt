@@ -18,6 +18,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.ui.text.font.FontWeight
 
 @Composable
 fun MonochromeAvatar(
@@ -33,7 +39,6 @@ fun MonochromeAvatar(
             .size(size)
             .clip(CircleShape)
             .background(bg)
-            .border(1.dp, MaterialTheme.colorScheme.outline, CircleShape)
             .testTag("monochrome_avatar_$avatarId"),
         contentAlignment = Alignment.Center
     ) {
@@ -72,6 +77,41 @@ fun MonochromeAvatar(
                     drawCircle(color = fg, radius = w * 0.35f)
                 }
             }
+        }
+    }
+}
+
+
+@Composable
+fun GroupAvatar(
+    name: String,
+    modifier: Modifier = Modifier,
+    size: Dp = 48.dp
+) {
+    val initials = name.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        .take(2).joinToString("") { it.first().uppercase() }
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.primaryContainer)
+            .testTag("group_avatar"),
+        contentAlignment = Alignment.Center
+    ) {
+        if (initials.isBlank()) {
+            Icon(
+                Icons.Default.Groups,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                modifier = Modifier.size(size * 0.55f)
+            )
+        } else {
+            Text(
+                text = initials,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                fontWeight = FontWeight.Bold,
+                fontSize = (size.value * 0.36f).sp
+            )
         }
     }
 }

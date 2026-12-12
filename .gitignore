@@ -16,3 +16,13 @@
 local.properties
 .env
 debug.keystore
+
+# Build outputs, tooling and dependencies
+node_modules/
+.report_build/
+dist/
+.idea/
+*.apk
+
+# Firebase config with API keys (keep local)
+app/google-services.json

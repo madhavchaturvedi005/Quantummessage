@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QuantumMesh architecture</title>
+<meta name="claude:search" content="A single wide architecture diagram of the QuantumMesh Android messenger, drawn as a swimlane flow with decision diamonds, component hexagons and coloured edges. It traces a message from sign-up and key generation through post-quantum encryption, the choice between Firebase cloud and a Bluetooth mesh, to decryption, photo loading and notifications on the recipient's phone. Similar to a solution flow or system flowchart.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121318);--ink:light-dark(#1b1d2a,#e9eaf2);--mut:light-dark(#6b6f85,#9a9eb5);--rule:light-dark(#d9dbe6,#2e3140);--box:light-dark(#faf8ff,#1a1b24);
+--app:light-dark(#7b3fe4,#a983ff);--room:light-dark(#2f3fd6,#7d8bff);--cloud:light-dark(#e2560f,#ff8a4c);--mesh:light-dark(#0b8a83,#3cc7bd);--bg2:light-dark(#2b8a3e,#5cc471);--warn:light-dark(#d1225f,#ff6b9a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+header{padding:28px 24px 8px;max-width:1400px}
+h1{font-size:30px;line-height:1.1;margin:0 0 6px;font-weight:700;letter-spacing:-.01em}
+header p{margin:0;color:var(--mut);font-size:14px}
+figure{margin:0;padding:8px 12px 0}
+.scroll{overflow-x:auto}
+svg{display:block;width:100%;min-width:1500px;height:auto}
+figcaption{color:var(--mut);font-size:13px;padding:4px 12px 0 12px;max-width:1100px}
+svg text{fill:var(--ink);stroke:var(--bg);stroke-width:3.5px;stroke-linejoin:round;paint-order:stroke;font-family:Inter,system-ui,sans-serif}
+.t{font-size:10.5px;font-weight:600}.s{font-size:9.5px;fill:var(--mut)}.l{font-size:9.5px}.h{font-size:10px;fill:var(--mut);letter-spacing:.12em;font-weight:600}
+.n{fill:var(--bg);stroke-width:1.4}.bx{fill:var(--box);stroke-dasharray:4 3;stroke-width:1}
+.rule{stroke:var(--rule)}
+.notes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:28px;padding:22px 24px 36px;max-width:1400px}
+.notes h2{font-size:15px;margin:0 0 6px}.notes ul{margin:0;padding-left:18px;font-size:14px}.notes li{margin:3px 0}
+.notes .w h2{color:var(--warn)}
+</style>
+</head>
+<body>
+<header>
+<h1>QuantumMesh · how a message travels</h1>
+<p>Android (Jetpack Compose) + Firebase · every message is encrypted with ML-KEM-512 + AES-256-GCM before it leaves the phone · cloud when online, Bluetooth mesh when not · Firebase only ever stores ciphertext</p>
+</header>
+<figure>
+<div class="scroll"><svg id="d" viewBox="0 0 2000 1150" role="img" aria-label="QuantumMesh architecture: a message is encrypted on the sender's phone, sent through Firestore when online or hopped across nearby phones over Bluetooth when offline, then decrypted and shown on the recipient's phone. Private keys and plaintext stay in the on-device Room database; Firebase stores only ciphertext."></svg></div>
+<figcaption>Read left to right. Diamonds are yes/no checks, hexagons are app components, dashed boxes group the code that does the work. Blue verticals touch the phone's own Room database; orange verticals touch Firebase.</figcaption>
+</figure>
+<section class="notes">
+<div><h2>Leaves the phone</h2><ul><li>Public key and username (Firestore <code>users</code>, <code>usernames</code>)</li><li>Message envelopes: KEM ciphertext, IV, AES-GCM ciphertext, fingerprint</li><li>Photos as AES-GCM ciphertext (<code>attachments</code>); the key rides inside the encrypted message</li><li>FCM push tokens; pushes say only "Encrypted message"</li></ul></div>
+<div><h2>Stays on the phone</h2><ul><li>ML-KEM private key (<code>user_profile</code>)</li><li>Plaintext message cache, mesh outbox, seen IDs</li><li>Peer keys for trust-on-first-use checks</li><li>Quantum entropy reserve from ANU (16 bytes used per message)</li></ul></div>
+<div class="w"><h2>Known weak spots</h2><ul><li>The Room database is not encrypted, so plaintext and photo keys are readable on a rooted phone</li><li>Decrypted photos are cached as plain JPEG files</li><li>Group chats never use the mesh; offline group messages wait for the network</li><li>Photo ciphertext is never deleted from Firestore</li></ul></div>
+</section>
+<script>
+{
+const C={app:'var(--app)',room:'var(--room)',cloud:'var(--cloud)',mesh:'var(--mesh)',bg:'var(--bg2)',warn:'var(--warn)',ink:'var(--ink)'};
+const svg=document.getElementById('d');
+let o='<defs>'+Object.entries(C).map(([k,v])=>`<marker id="a-${k}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L8 4L0 8z" style="fill:${v}"/></marker>`).join('')+'</defs>';
+
+// stage + lane headers
+const H=[[24,360,'IDENTITY · KEYS',100],[380,950,'COMPOSE · ENCRYPT',100],[965,1255,'ROUTE',100],[1265,1560,'TRANSPORT · MESH',100],[1575,1985,'RECEIVE · DECRYPT · SHOW',100],[24,1985,'ON THE PHONE · BACKGROUND',672],[24,1985,'FIREBASE · CLOUD · SEES CIPHERTEXT ONLY',862]];
+o+=H.map(([a,b,t,y])=>`<text class="h" x="${a}" y="${y}">${t}</text><line class="rule" x1="${a}" x2="${b}" y1="${y+7}" y2="${y+7}"/>`).join('');
+
+// dashed boxes [x,y,w,h,label,colour]
+const B=[[95,128,250,90,'onboarding · once per account','app'],[615,128,160,92,'photo pipeline · AttachmentCrypto','app'],[842,300,103,160,'KyberEngine','app'],[955,290,300,222,'HybridMessagingController · picks the route','app'],[1270,405,232,142,'BLE mesh · relays only see ciphertext','mesh'],[1588,270,282,242,'recipient phone · User B','app'],[600,700,215,92,'entropy refill · when online','bg'],[925,700,250,92,'connectivity + mesh service','bg'],[1672,700,250,92,'notifications','bg'],[215,700,120,92,'app lock','bg']];
+o+=B.map(([x,y,w,h,t,c])=>`<rect class="bx" x="${x}" y="${y}" width="${w}" height="${h}" rx="6" style="stroke:${C[c]}"/><text class="s" x="${x+8}" y="${y+12}" style="fill:${C[c]}">${t}</text>`).join('');
+
+// buses
+const bus=(y,c,t1,t2)=>`<line x1="48" x2="1988" y1="${y}" y2="${y}" style="stroke:${C[c]}" stroke-width="2.2"/><g style="stroke:${C[c]}" fill="none" stroke-width="1.4"><ellipse cx="28" cy="${y-8}" rx="10" ry="3.5"/><path d="M18 ${y-8}v16a10 3.5 0 0 0 20 0v-16"/><path d="M18 ${y}a10 3.5 0 0 0 20 0"/></g><text class="t" x="52" y="${y+17}">${t1}</text><text class="s" x="52" y="${y+29}">${t2}</text>`;
+o+=bus(620,'room','Room DB · quantum_mesh_db (this phone only)','user_profile (private key) · local_message_cache · mesh_outbox · mesh_seen · peer_keys · entropy_reserve');
+o+=bus(900,'cloud','Cloud Firestore','users · usernames · conversations/{id}/messages · conversations/{id}/attachments · users/{uid}/fcmTokens');
+// warnings line
+o+=`<line x1="500" x2="1882" y1="555" y2="555" style="stroke:${C.warn}" stroke-width="1.4" marker-end="url(#a-warn)"/>`;
+
+// edges [colour, points, label?, lx, ly, anchor]
+const E=[
+['app',[[50,312],[50,170],[112,170]],'first launch',56,160],
+['app',[[148,170],[204,170]]],
+['app',[[236,170],[282,170]],'free',259,163,'middle'],
+['app',[[68,330],[392,330]],'(1) writes a message or picks a photo',80,322],
+['app',[[428,330],[484,330]]],
+['app',[[516,330],[574,330]],'yes',545,323,'middle'],
+['warn',[[500,346],[500,553]],'no → key-changed warning',506,540],
+['app',[[590,314],[590,170],[632,170]],'yes',596,250],
+['app',[[668,170],[722,170]]],
+['app',[[758,170],[810,170],[810,314]],'key + size go inside the message text',816,240],
+['app',[[606,330],[794,330]],'no',616,322],
+['app',[[826,330],[872,330]],'no',849,323,'middle'],
+['app',[[810,346],[810,420],[872,420]],'yes',816,390],
+['app',[[908,330],[984,330]]],
+['app',[[908,420],[940,420],[940,334]],'groups: cloud only',946,436],
+['app',[[1016,330],[1082,330]],'yes',1049,323,'middle'],
+['app',[[1000,346],[1000,454]],'no',1006,400],
+['mesh',[[1016,470],[1082,470]],'yes',1049,463,'middle'],
+['room',[[1000,486],[1000,618]],'no → waits as PENDING_CLOUD',1006,585],
+['mesh',[[1118,470],[1172,470]]],
+['mesh',[[1208,470],[1282,470]],'(5) advertise + write',1245,462,'middle'],
+['mesh',[[1318,470],[1374,470]]],
+['mesh',[[1390,454],[1390,440]],'yes → drop',1390,434,'middle'],
+['mesh',[[1406,470],[1454,470]],'no',1430,463,'middle'],
+['mesh',[[1470,486],[1470,520],[1300,520],[1300,488]],'not me → ttl−1, hop+1, pass on · stops at ttl 1',1385,534,'middle'],
+['mesh',[[1486,470],[1602,470]],'yes',1544,463,'middle'],
+['app',[[1638,470],[1704,470]]],
+['app',[[1736,470],[1794,470]],'yes',1752,463,'middle'],
+['warn',[[1720,486],[1720,553]],'no → "Unable to decrypt"',1714,530,'end'],
+['app',[[1826,470],[1942,470]],'no → text bubble',1834,462],
+['app',[[1810,454],[1810,348]],'yes',1816,400],
+['app',[[1810,312],[1810,290],[1960,290],[1960,452]],'shows photo',1885,283,'middle'],
+['warn',[[1792,330],[1770,330],[1770,553]],'fails → "Photo unavailable"',1776,530],
+// cloud
+['cloud',[[130,188],[130,982]],'sign up / sign in',136,960],
+['cloud',[[220,186],[220,898]],'claim usernames/{name}',226,840],
+['cloud',[[318,170],[340,170],[340,898]],'users/{uid}.publicKey',334,812,'end'],
+['cloud',[[410,898],[410,348]],'recipient publicKey',416,880],
+['cloud',[[740,188],[740,898]],'upload attachments/{id} · ciphertext',746,880],
+['cloud',[[1118,330],[1240,330],[1240,898]],'(4) envelope → conversations/{id}/messages',1246,880],
+['cloud',[[960,756],[960,898]],'yes → flush outbox to cloud',966,880],
+['cloud',[[1620,902],[1620,488]],'(6) snapshot listener',1626,850],
+['cloud',[[1500,902],[1500,982]],'new message doc',1506,950],
+['cloud',[[1518,1000],[1622,1000]]],
+['cloud',[[1658,1000],[1772,1000]]],
+['cloud',[[1790,982],[1790,756]],'push',1796,950],
+['cloud',[[1700,902],[1700,758]],'conversation updates',1706,880],
+['cloud',[[1828,330],[1850,330],[1850,898]],'fetch attachments/{id}',1856,880],
+['cloud',[[1978,488],[1978,898]],'read receipt',1972,860,'end'],
+['cloud',[[658,740],[762,740]],'32 B',700,732,'middle'],
+// room
+['room',[[300,188],[300,618]],'private key',294,600,'end'],
+['room',[[700,330],[700,618]],'(2) bubble cached at once',694,600,'end'],
+['room',[[780,722],[780,622]],'+32 B reserve',786,680],
+['room',[[860,622],[860,372],[890,372],[890,350]],'(3) 16 B quantum salt',866,600],
+['room',[[1090,486],[1090,618]],'mesh_outbox',1084,600,'end'],
+['room',[[1745,470],[1745,618]],'plaintext cached',1739,600,'end'],
+// background
+['bg',[[1110,722],[1110,488]],'flush every 60 s',1116,700],
+['bg',[[976,740],[1082,740]],'no → keep mesh on',1030,732,'middle'],
+['bg',[[242,740],[70,740],[70,344]],'(0) unlock on open',76,732],
+['bg',[[1718,740],[1774,740]]],
+['bg',[[1806,740],[1862,740]],'no',1834,733,'middle'],
+['bg',[[1790,722],[1790,712]],'yes → stay quiet',1790,708,'middle'],
+['bg',[[1898,740],[1958,740],[1958,488]]]
+];
+o+=E.map(([c,p,t,x,y,a])=>`<polyline points="${p.map(q=>q.join(',')).join(' ')}" fill="none" style="stroke:${C[c]}" stroke-width="1.3" marker-end="url(#a-${c})"/>`+(t?`<text class="l" x="${x}" y="${y}" text-anchor="${a||'start'}" style="fill:${C[c]}">${t}</text>`:'')).join('');
+
+// nodes [type, x, y, title, sub, colour]
+const N=[
+['person',50,330,'User A','sender'],
+['op',130,170,'Onboarding','email · username · avatar','app'],
+['gate',220,170,'username free?','','app'],
+['op',300,170,'Key generation','ML-KEM-512 keypair','app'],
+['op',410,330,'Chat screen','ViewModel','app'],
+['gate',500,330,'same key as before?','TOFU · peer_keys','app'],
+['gate',590,330,'photo?','','app'],
+['op',650,170,'Shrink + clean','≤1600 px · no EXIF','app'],
+['op',740,170,'Seal photo','own AES-256 key','app'],
+['gate',810,330,'group chat?','','app'],
+['op',890,330,'Encrypt 1:1','ML-KEM → HKDF → AES-GCM','app'],
+['op',890,420,'Encrypt group','1 key, wrapped per member','app'],
+['gate',1000,330,'online?','','app'],
+['op',1100,330,'ChatRepository','writes envelope','cloud'],
+['gate',1000,470,'mesh on?','','mesh'],
+['op',1100,470,'Mesh manager','outbox · ttl 5','mesh'],
+['op',1190,470,'BLE transport','GATT · 180 B chunks','mesh'],
+['ext',1300,470,'Nearby phones','relay hops','mesh'],
+['gate',1390,470,'seen before?','','mesh'],
+['gate',1470,470,'for me?','','mesh'],
+['op',1620,470,'Receive + merge','cache ∪ cloud ∪ outbox','app'],
+['gate',1720,470,'decrypts?','GCM tag ok','app'],
+['gate',1810,470,'photo?','','app'],
+['op',1810,330,'Open photo','memory → disk → cloud','app'],
+['person',1960,470,'User B','recipient'],
+['ext',1900,555,'Warning in chat','','warn'],
+['op',275,740,'App lock','PIN · biometrics','bg'],
+['ext',640,740,'ANU QRNG','quantum random API','cloud'],
+['op',780,740,'QrngEngine','refills reserve','bg'],
+['gate',960,740,'back online?','NetworkConnectivity','bg'],
+['op',1100,740,'MeshRelayService','foreground service','bg'],
+['op',1700,740,'Message watcher','while app is alive','bg'],
+['gate',1790,740,'chat open?','','bg'],
+['op',1880,740,'Notification','"Encrypted message"','bg'],
+['ext',130,1000,'Firebase Auth','email + password','cloud'],
+['op',1500,1000,'notifyOnNewMessage','Cloud Function','cloud'],
+['ext',1640,1000,'FCM','push service','cloud'],
+['op',1790,1000,'Push receiver','app in background / killed','cloud']
+];
+const hex=(x,y,r)=>[0,1,2,3,4,5].map(i=>{const a=Math.PI/3*i+Math.PI/6;return (x+r*Math.cos(a)).toFixed(1)+','+(y+r*Math.sin(a)).toFixed(1)}).join(' ');
+o+=N.map(([k,x,y,t,s,c])=>{
+ const col=C[c||'ink'];let g='',dy=32;
+ if(k==='op')g=`<polygon class="n" points="${hex(x,y,15)}" style="stroke:${col}"/><polygon points="${hex(x,y,6)}" fill="none" style="stroke:${col}"/>`;
+ if(k==='gate'){g=`<rect class="n" x="${x-11}" y="${y-11}" width="22" height="22" transform="rotate(45 ${x} ${y})" style="stroke:${col}"/><text class="s" x="${x}" y="${y+3.5}" text-anchor="middle" style="fill:${col};font-weight:700">?</text>`;dy=30}
+ if(k==='ext')g=`<rect class="n" x="${x-14}" y="${y-12}" width="28" height="24" rx="5" style="stroke:${col}"/><circle cx="${x}" cy="${y}" r="4" fill="none" style="stroke:${col}"/>`;
+ if(k==='person')g=`<circle cx="${x}" cy="${y-7}" r="6" fill="none" style="stroke:var(--room)" stroke-width="1.5"/><path d="M${x-11} ${y+13}a11 9 0 0 1 22 0" fill="none" style="stroke:var(--room)" stroke-width="1.5"/>`;
+ return g+`<text class="t" x="${x}" y="${y+dy}" text-anchor="middle">${t}</text>`+(s?`<text class="s" x="${x}" y="${y+dy+12}" text-anchor="middle">${s}</text>`:'');
+}).join('');
+
+// firestore rules note
+o+=['firestore.rules','· only chat members can read messages and photos','· a message must be an encrypted envelope (no plaintext field)','· photos cannot be listed, edited or deleted'].map((t,i)=>`<text class="${i?'s':'t'}" x="260" y="${975+i*14}">${t}</text>`).join('');
+
+// legend
+const L=[['app','app flow'],['room','Room DB (on phone)'],['cloud','Firebase / internet'],['mesh','Bluetooth mesh'],['bg','background'],['warn','warning shown to user']];
+o+=`<rect class="n" x="24" y="1103" width="14" height="14" transform="rotate(45 31 1110)" style="stroke:var(--app)"/><text class="s" x="48" y="1114">yes / no check</text><polygon class="n" points="${hex(170,1110,8)}" style="stroke:var(--app)"/><text class="s" x="184" y="1114">app component</text><rect class="bx" x="282" y="1103" width="26" height="14" rx="3" style="stroke:var(--mut)"/><text class="s" x="316" y="1114">code that does the work</text>`;
+o+=L.map(([c,t],i)=>{const x=480+i*165;return `<line x1="${x}" x2="${x+28}" y1="1110" y2="1110" style="stroke:${C[c]}" stroke-width="1.6" marker-end="url(#a-${c})"/><text class="s" x="${x+36}" y="1114">${t}</text>`}).join('');
+svg.innerHTML=o;
+}
+</script>
+</body>
+</html>

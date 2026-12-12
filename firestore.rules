@@ -1,0 +1,319 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // users: identity + public ML-KEM key material (never private keys)
+    // messages: ciphertext envelopes (no plaintext)
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidUsername(username) {
+      return username is string
+        && username.size() >= 3
+        && username.size() <= 20
+        && username.matches('^[A-Za-z0-9_]+$');
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasOnly([
+          'email', 'username', 'usernameLower', 'displayName',
+          'avatarId', 'createdAt', 'updatedAt',
+          'kyberPublicKey', 'kyberFingerprint', 'kemAlg'
+        ])
+        && data.email is string
+        && data.email.size() > 0
+        && isValidUsername(data.username)
+        && data.usernameLower is string
+        && data.usernameLower == data.username.lower()
+        && data.displayName is string
+        && data.displayName.size() > 0
+        && data.displayName.size() <= 40
+        && data.avatarId is int
+        && data.avatarId >= 0
+        && data.avatarId <= 4
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp
+        && (!('kyberPublicKey' in data) || data.kyberPublicKey is string)
+        && (!('kyberFingerprint' in data) || data.kyberFingerprint is string)
+        && (!('kemAlg' in data) || data.kemAlg is string);
+    }
+
+    function isValidConversation(data) {
+      return data.keys().hasOnly([
+          'participants', 'participantUsernames', 'participantAvatars',
+          'lastMessageText', 'lastMessageAt', 'lastSenderId', 'createdAt'
+        ])
+        && data.participants is list
+        && data.participants.size() == 2
+        && request.auth.uid in data.participants
+        && data.participantUsernames is map
+        && data.participantAvatars is map
+        && data.lastMessageText is string
+        && data.lastMessageText.size() <= 2000
+        && data.lastMessageAt is timestamp
+        && data.lastSenderId is string
+        && data.createdAt is timestamp;
+    }
+
+    function isValidEncryptedMessage(data) {
+      return data.keys().hasOnly([
+          'senderId', 'recipientId', 'createdAt', 'alg',
+          'kemCiphertext', 'iv', 'ciphertext', 'fingerprint',
+          'qrngSalt', 'qrngUsed', 'transport', 'hopCount', 'ttl',
+          'deliveryStatus', 'seenAt'
+        ])
+        && data.senderId is string
+        && data.senderId == request.auth.uid
+        && data.recipientId is string
+        && data.recipientId.size() > 0
+        && data.createdAt is timestamp
+        && data.alg is string
+        && data.kemCiphertext is string
+        && data.kemCiphertext.size() > 0
+        && data.iv is string
+        && data.iv.size() > 0
+        && data.ciphertext is string
+        && data.ciphertext.size() > 0
+        && data.ciphertext.size() <= 20000
+        && data.fingerprint is string
+        && data.qrngUsed is bool
+        && data.transport is string
+        && data.hopCount is int
+        && data.ttl is int
+        && (!('qrngSalt' in data) || data.qrngSalt == null || data.qrngSalt is string)
+        && (!('deliveryStatus' in data) || data.deliveryStatus in ['SENT', 'DELIVERED', 'SEEN'])
+        && (!('seenAt' in data) || data.seenAt == null || data.seenAt is timestamp);
+    }
+
+    // ---------- Groups ----------
+    function isGroupDoc(data) {
+      return data.get('type', 'direct') == 'group';
+    }
+
+    function isValidGroupName(name) {
+      return name is string && name.size() > 0 && name.size() <= 50;
+    }
+
+    function isValidGroup(data) {
+      return data.keys().hasOnly([
+          'type', 'name', 'participants', 'participantUsernames', 'participantAvatars',
+          'admins', 'createdBy', 'lastMessageText', 'lastMessageAt', 'lastSenderId', 'createdAt'
+        ])
+        && data.type == 'group'
+        && isValidGroupName(data.name)
+        && data.participants is list
+        && data.participants.size() >= 2
+        && data.participants.size() <= 32
+        && request.auth.uid in data.participants
+        && data.participantUsernames is map
+        && data.participantAvatars is map
+        && data.admins is list
+        && data.admins.size() >= 1
+        && data.participants.hasAll(data.admins)
+        && data.createdBy is string
+        && data.lastMessageText is string
+        && data.lastMessageText.size() <= 2000
+        && data.lastMessageAt is timestamp
+        && data.lastSenderId is string
+        && data.createdAt is timestamp;
+    }
+
+    function groupUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Any member: bump last-message preview.
+    function isGroupPreviewUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['lastMessageText', 'lastMessageAt', 'lastSenderId'])
+        && request.resource.data.lastMessageText is string
+        && request.resource.data.lastMessageText.size() <= 2000
+        && request.resource.data.lastMessageAt is timestamp
+        && request.resource.data.lastSenderId == request.auth.uid;
+    }
+
+    // Admin: rename, add/remove members, change admins.
+    function isGroupAdminUpdate() {
+      return request.auth.uid in resource.data.admins
+        && groupUnchanged(['type', 'createdBy', 'createdAt'])
+        && isValidGroup(request.resource.data);
+    }
+
+    // Any member: leave (remove only yourself from participants and admins).
+    function isGroupLeave() {
+      return request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['participants', 'admins'])
+        && request.resource.data.participants.toSet()
+             == resource.data.participants.toSet().difference([request.auth.uid].toSet())
+        && request.resource.data.participants.toSet().hasAll(request.resource.data.admins.toSet())
+        && (
+          // Normal leave: admin list only loses me (if I was an admin).
+          request.resource.data.admins.toSet()
+            == resource.data.admins.toSet().difference([request.auth.uid].toSet())
+          // Sole admin leaving: hand admin to exactly one remaining member.
+          || (resource.data.admins == [request.auth.uid]
+              && request.resource.data.admins.size() == 1)
+        );
+    }
+
+    function isValidGroupMessage(data) {
+      return data.keys().hasOnly([
+          'senderId', 'recipientId', 'createdAt', 'alg', 'iv', 'ciphertext',
+          'wrappedKeys', 'qrngSalt', 'qrngUsed', 'transport', 'readBy'
+        ])
+        && data.senderId == request.auth.uid
+        && data.recipientId == 'group'
+        && data.createdAt is timestamp
+        && data.alg is string
+        && data.iv is string
+        && data.iv.size() > 0
+        && data.ciphertext is string
+        && data.ciphertext.size() > 0
+        && data.ciphertext.size() <= 20000
+        && data.wrappedKeys is map
+        && data.wrappedKeys.size() >= 1
+        && data.wrappedKeys.size() <= 32
+        && request.auth.uid in data.wrappedKeys
+        && data.qrngUsed is bool
+        && data.transport is string
+        && data.readBy is list
+        && data.readBy.size() == 0
+        && (!('qrngSalt' in data) || data.qrngSalt == null || data.qrngSalt is string);
+    }
+
+    // Member (not sender) adds only themselves to readBy.
+    function isGroupReadUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readBy'])
+        && request.auth.uid != resource.data.senderId
+        && request.resource.data.readBy.toSet()
+             == resource.data.readBy.toSet().union([request.auth.uid].toSet())
+        && request.resource.data.readBy.size() <= 32;
+    }
+
+    function isReceiptOnlyUpdate() {
+      return request.resource.data.diff(resource.data).affectedKeys()
+          .hasOnly(['deliveryStatus', 'seenAt'])
+        && request.auth.uid == resource.data.recipientId
+        && request.resource.data.deliveryStatus in ['DELIVERED', 'SEEN']
+        && (
+          (resource.data.deliveryStatus == 'SENT' && request.resource.data.deliveryStatus in ['DELIVERED', 'SEEN'])
+          || (resource.data.deliveryStatus == 'DELIVERED' && request.resource.data.deliveryStatus == 'SEEN')
+          || (!('deliveryStatus' in resource.data) && request.resource.data.deliveryStatus in ['DELIVERED', 'SEEN'])
+        );
+    }
+
+    match /usernames/{usernameLower} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn()
+        && request.resource.data.keys().hasOnly(['uid', 'username', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && isValidUsername(request.resource.data.username)
+        && usernameLower == request.resource.data.username.lower()
+        && request.resource.data.createdAt is timestamp;
+      allow update: if false;
+      allow delete: if isSignedIn()
+        && resource.data.uid == request.auth.uid;
+    }
+
+    match /users/{userId} {
+      allow read: if isSignedIn();
+      allow create: if isOwner(userId)
+        && isValidUser(request.resource.data)
+        && request.resource.data.email == request.auth.token.email;
+      allow update: if isOwner(userId)
+        && isValidUser(request.resource.data)
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if false;
+
+      match /fcmTokens/{tokenId} {
+        allow read: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && request.resource.data.keys().hasOnly(['token', 'platform', 'updatedAt'])
+          && request.resource.data.token is string
+          && request.resource.data.token.size() > 0
+          && request.resource.data.platform is string
+          && request.resource.data.updatedAt is timestamp;
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    match /conversations/{conversationId} {
+      allow get: if isSignedIn() && (
+        resource == null ||
+        request.auth.uid in resource.data.participants
+      );
+      allow list: if isSignedIn() && request.auth.uid in resource.data.participants;
+
+      allow create: if isSignedIn() && (
+        (isGroupDoc(request.resource.data) && isValidGroup(request.resource.data)
+          && request.resource.data.createdBy == request.auth.uid
+          && request.resource.data.admins == [request.auth.uid]
+          && conversationId.matches('^grp_[a-f0-9]{32}$'))
+        || (!isGroupDoc(request.resource.data) && isValidConversation(request.resource.data))
+      );
+      allow update: if isSignedIn() && isGroupDoc(resource.data)
+        && request.auth.uid in resource.data.participants
+        && (isGroupPreviewUpdate() || isGroupAdminUpdate() || isGroupLeave());
+      allow update: if isSignedIn() && !isGroupDoc(resource.data)
+        && request.auth.uid in resource.data.participants
+        && request.auth.uid in request.resource.data.participants
+        && request.resource.data.participants == resource.data.participants
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.participantUsernames == resource.data.participantUsernames
+        && request.resource.data.participantAvatars == resource.data.participantAvatars
+        && request.resource.data.lastMessageText is string
+        && request.resource.data.lastMessageText.size() <= 2000
+        && request.resource.data.lastMessageAt is timestamp
+        && request.resource.data.lastSenderId is string;
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        allow read: if isSignedIn()
+          && exists(/databases/$(database)/documents/conversations/$(conversationId))
+          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants;
+        allow create: if isSignedIn()
+          && exists(/databases/$(database)/documents/conversations/$(conversationId))
+          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants
+          && (
+            (isGroupDoc(get(/databases/$(database)/documents/conversations/$(conversationId)).data)
+              && isValidGroupMessage(request.resource.data))
+            || (!isGroupDoc(get(/databases/$(database)/documents/conversations/$(conversationId)).data)
+              && isValidEncryptedMessage(request.resource.data))
+          );
+        allow update: if isSignedIn()
+          && exists(/databases/$(database)/documents/conversations/$(conversationId))
+          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants
+          && (
+            (resource.data.recipientId == 'group' && isGroupReadUpdate())
+            || (resource.data.recipientId != 'group' && isReceiptOnlyUpdate())
+          );
+        allow delete: if false;
+      }
+
+      // Encrypted photo blobs. Keys live only inside E2EE messages; this is opaque ciphertext.
+      match /attachments/{attachmentId} {
+        allow get: if isSignedIn()
+          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants;
+        allow list: if false;
+        allow create: if isSignedIn()
+          && attachmentId.matches('^att_[a-f0-9]{32}$')
+          && request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants
+          && request.resource.data.keys().hasOnly(['senderId', 'data', 'size', 'createdAt'])
+          && request.resource.data.keys().hasAll(['senderId', 'data', 'size', 'createdAt'])
+          && request.resource.data.senderId == request.auth.uid
+          && request.resource.data.data is bytes
+          && request.resource.data.data.size() > 28
+          && request.resource.data.data.size() <= 950000
+          && request.resource.data.size == request.resource.data.data.size()
+          && request.resource.data.createdAt == request.time;
+        allow update, delete: if false;
+      }
+    }
+  }
+}

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -30,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -39,6 +41,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -52,7 +55,14 @@ fun SettingsScreen(
 ) {
     val userProfile by viewModel.userProfile.collectAsState()
     val permissionState by viewModel.permissionState.collectAsState()
+    val firebaseUser by viewModel.firebaseUser.collectAsState()
+    val cloudProfile by viewModel.cloudProfile.collectAsState()
+    val meshEnabled by viewModel.meshEnabled.collectAsState()
+    val deviceLockEnabled by viewModel.deviceLockEnabled.collectAsState()
+    val deviceLockMessage by viewModel.deviceLockMessage.collectAsState()
     val statusMsg by viewModel.statusMessage.collectAsState()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val activity = context as? androidx.fragment.app.FragmentActivity
 
     var isEditingName by remember { mutableStateOf(false) }
     var editNameInput by remember(userProfile) { mutableStateOf(userProfile?.displayName ?: "") }
@@ -62,7 +72,7 @@ fun SettingsScreen(
     val securityState = viewModel.getSecurityState(entropyBalance)
 
     val fingerprint = remember(userProfile) {
-        if (userProfile?.kyberPublicKey.isNullOrBlank()) "KYBER512:PENDING"
+        if (userProfile?.kyberPublicKey.isNullOrBlank()) "MLKEM512:PENDING"
         else viewModel.computeKyberFingerprint(userProfile!!.kyberPublicKey)
     }
 
@@ -81,10 +91,9 @@ fun SettingsScreen(
                 .padding(20.dp)
         ) {
             Text(
-                text = "SETTINGS & SECURITY",
-                fontSize = 20.sp,
+                text = "Settings",
+                style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 2.sp,
                 color = MaterialTheme.colorScheme.onBackground
             )
 
@@ -96,15 +105,14 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .testTag("profile_settings_card"),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = CardDefaults.outlinedCardBorder(),
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(20.dp)
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Text(
-                        text = "LOCAL PROFILE",
-                        fontSize = 11.sp,
-                        letterSpacing = 1.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = "Local Profile",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
                     )
 
                     Spacer(modifier = Modifier.height(16.dp))
@@ -142,14 +150,14 @@ fun SettingsScreen(
                         } else {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = userProfile?.displayName?.ifBlank { "Anon-Node" } ?: "Anon-Node",
+                                    text = "@${cloudProfile?.username ?: userProfile?.username?.ifBlank { "username" } ?: "username"}",
                                     fontSize = 18.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
-                                    text = "No phone number or email linked",
+                                    text = firebaseUser?.email ?: "Not signed in",
                                     fontSize = 12.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -169,6 +177,7 @@ fun SettingsScreen(
                 }
             }
 
+
             Spacer(modifier = Modifier.height(20.dp))
 
             // Security & Cryptography Spec Card
@@ -177,8 +186,7 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .testTag("security_spec_card"),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-                border = CardDefaults.outlinedCardBorder(),
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(20.dp)
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -190,7 +198,7 @@ fun SettingsScreen(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = "Kyber-512 + QRNG Protocol",
+                            text = "ML-KEM-512 + QRNG Protocol",
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -200,7 +208,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(14.dp))
 
                     Text(
-                        text = "Messages use a post-quantum key exchange (Kyber-512) mixed with quantum-random key material.",
+                        text = "Messages use real ML-KEM-512 (Kyber) key encapsulation, AES-256-GCM, and ANU quantum-random key material.",
                         fontSize = 13.sp,
                         lineHeight = 19.sp,
                         fontWeight = FontWeight.Medium,
@@ -212,16 +220,16 @@ fun SettingsScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
                             .background(MaterialTheme.colorScheme.surface)
-                            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(8.dp))
                             .padding(12.dp)
                     ) {
                         Column {
                             Text(
-                                text = "SECURITY STATE",
-                                fontSize = 10.sp,
-                                letterSpacing = 1.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                text = "Security State",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
@@ -249,15 +257,14 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .testTag("key_fingerprint_card"),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = CardDefaults.outlinedCardBorder(),
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(20.dp)
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Text(
-                        text = "LOCAL KEYPAIR FINGERPRINT",
-                        fontSize = 11.sp,
-                        letterSpacing = 1.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = "Local Keypair Fingerprint",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
                     )
 
                     Spacer(modifier = Modifier.height(8.dp))
@@ -273,7 +280,7 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(6.dp))
 
                     Text(
-                        text = "Algorithm: CRYSTALS-Kyber-512 (Module-LWE) + AES-256-GCM payload cipher.",
+                        text = "Algorithm: ML-KEM-512 (NIST FIPS 203) + AES-256-GCM payload cipher.",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -288,15 +295,14 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .testTag("qrng_reserve_card"),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = CardDefaults.outlinedCardBorder(),
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(20.dp)
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Text(
-                        text = "QUANTUM KEY MATERIAL RESERVE",
-                        fontSize = 11.sp,
-                        letterSpacing = 1.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = "Quantum Key Material Reserve",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
                     )
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -316,32 +322,157 @@ fun SettingsScreen(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     Button(
                         onClick = { viewModel.fetchQrngEntropy() },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(44.dp)
                             .testTag("refresh_qrng_btn"),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        ),
-                        shape = RoundedCornerShape(8.dp)
+                            containerColor = MaterialTheme.colorScheme.primary
+                        )
                     ) {
-                        Text("Refresh now (Online)", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        Text("Refresh ANU QRNG entropy")
                     }
 
                     if (statusMsg != null) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = statusMsg!!,
+                            text = statusMsg ?: "",
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("device_lock_card"),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                shape = RoundedCornerShape(20.dp)
+            ) {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Phone Authentication",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = if (deviceLockEnabled) {
+                                    "ON — unlock QuantumMesh with your phone PIN, pattern, or password."
+                                } else {
+                                    "OFF — set up lock using the PIN, pattern, or password already on this phone."
+                                },
+                                fontSize = 13.sp,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+                        Switch(
+                            checked = deviceLockEnabled,
+                            onCheckedChange = { enable ->
+                                val act = activity
+                                if (act == null) {
+                                    viewModel.setDeviceLockMessage("Unable to open phone lock here.")
+                                    return@Switch
+                                }
+                                val main = act as? com.example.MainActivity
+                                main?.suppressLockOnStop = true
+                                if (enable) {
+                                    com.example.security.DeviceLockAuth.authenticate(
+                                        activity = act,
+                                        title = "Enable app lock",
+                                        subtitle = "Confirm with your phone PIN, pattern, or password",
+                                        onSuccess = {
+                                            main?.suppressLockOnStop = false
+                                            viewModel.enableDeviceLock()
+                                        },
+                                        onError = {
+                                            main?.suppressLockOnStop = false
+                                            viewModel.setDeviceLockMessage(it)
+                                        },
+                                        onCanceled = { main?.suppressLockOnStop = false }
+                                    )
+                                } else {
+                                    com.example.security.DeviceLockAuth.authenticate(
+                                        activity = act,
+                                        title = "Disable app lock",
+                                        subtitle = "Confirm with your phone PIN, pattern, or password",
+                                        onSuccess = {
+                                            main?.suppressLockOnStop = false
+                                            viewModel.disableDeviceLock()
+                                        },
+                                        onError = {
+                                            main?.suppressLockOnStop = false
+                                            viewModel.setDeviceLockMessage(it)
+                                        },
+                                        onCanceled = { main?.suppressLockOnStop = false }
+                                    )
+                                }
+                            },
+                            modifier = Modifier.testTag("device_lock_switch")
+                        )
+                    }
+                    if (deviceLockMessage != null) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = deviceLockMessage ?: "",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("mesh_relay_card"),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                shape = RoundedCornerShape(20.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(20.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Bluetooth Mesh (experimental)",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = if (meshEnabled) {
+                                "ON — offline messages hop over Bluetooth. Uses background BLE and more battery."
+                            } else {
+                                "OFF — Firebase only. Chats stay fast; offline you can still read saved messages."
+                            },
+                            fontSize = 13.sp,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                    Switch(
+                        checked = meshEnabled,
+                        onCheckedChange = { viewModel.setMeshRelayEnabled(it) },
+                        modifier = Modifier.testTag("mesh_relay_switch")
+                    )
                 }
             }
 
@@ -354,8 +485,7 @@ fun SettingsScreen(
                     .clickable { isExplainerExpanded = !isExplainerExpanded }
                     .testTag("what_does_this_mean_card"),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = CardDefaults.outlinedCardBorder(),
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(20.dp)
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Row(
@@ -418,15 +548,14 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .testTag("permissions_status_card"),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = CardDefaults.outlinedCardBorder(),
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(20.dp)
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Text(
-                        text = "SYSTEM PERMISSIONS",
-                        fontSize = 11.sp,
-                        letterSpacing = 1.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = "System Permissions",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
                     )
 
                     Spacer(modifier = Modifier.height(12.dp))
@@ -445,21 +574,20 @@ fun SettingsScreen(
                     .fillMaxWidth()
                     .testTag("about_app_card"),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = CardDefaults.outlinedCardBorder(),
-                shape = RoundedCornerShape(12.dp)
+                shape = RoundedCornerShape(20.dp)
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Text(
-                        text = "ABOUT QUANTUM MESH",
-                        fontSize = 11.sp,
-                        letterSpacing = 1.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        text = "About QuantumMesh",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary
                     )
 
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = "Version 1.0.0 • Pure Monochrome Build",
+                        text = "Version 1.0.0",
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
@@ -475,6 +603,23 @@ fun SettingsScreen(
                     )
                 }
             }
+
+            if (firebaseUser != null) {
+                Spacer(modifier = Modifier.height(24.dp))
+                OutlinedButton(
+                    onClick = { viewModel.signOut() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .testTag("sign_out_btn"),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.5f))
+                ) {
+                    Text("Sign out", fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Spacer(modifier = Modifier.height(24.dp))
         }
     }
 }

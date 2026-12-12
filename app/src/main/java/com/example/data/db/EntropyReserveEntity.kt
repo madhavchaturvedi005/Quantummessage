@@ -7,7 +7,7 @@ import androidx.room.PrimaryKey
 data class EntropyReserveEntity(
     @PrimaryKey val id: String,
     val hexBits: String,
-    val source: String, // "ANU_QUANTUM_CLOUD", "PRNG_FALLBACK"
+    val source: String, // "ANU_QUANTUM_CLOUD" (PRNG fallback does not write a row)
     val fetchedTimestamp: Long,
     val byteLength: Int
 )
