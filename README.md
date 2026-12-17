@@ -7,7 +7,9 @@ QuantumMesh is an Android messaging application designed to support secure commu
 The application uses **ML-KEM-512** for post-quantum key encapsulation and **AES-256-GCM** for authenticated message encryption. It also supports optional entropy from the Australian National University's Quantum Random Number Generator (ANU QRNG).
 
 ---
+## 🎥 Project Demo
 
+[▶ Watch QuantumMesh Demo](demo/QuantumMesh-Demo.mp4)
 ## Overview
 
 Traditional messaging applications generally depend on an internet connection and centralized communication infrastructure. QuantumMesh explores an alternative hybrid architecture that combines cloud connectivity with nearby-device communication.
